@@ -1,5 +1,6 @@
 import argparse
 import math
+import os
 from pathlib import Path
 import sys
  
@@ -16,8 +17,7 @@ def readMotion(path, boneNames):
         scene = fbx.FbxScene.Create(manager, '')
         if not importer.Initialize(str(path), -1, settings) or not importer.Import(scene):
             raise ValueError(f'{path.name}: {importer.GetStatus().GetErrorString()}')
-        importer.Destroy()
- 
+
         stackType = fbx.FbxCriteria.ObjectType(fbx.FbxAnimStack.ClassId)
         if scene.GetSrcObjectCount(stackType) != 1:
             raise ValueError(f'{path.name}: expected exactly one FBX animation stack.')
@@ -78,9 +78,9 @@ def readMotion(path, boneNames):
         return fps, {name: (np.asarray(positions), np.asarray(rotations))
                      for name, (positions, rotations) in samples.items()}
     finally:
-        manager.Destroy()
- 
- 
+        pass
+
+
 def motionLength(motion):
     return len(next(iter(motion.values()))[0])
  
@@ -181,8 +181,9 @@ def fitFiles(originalPath, postPath, boneNames, rateMode='auto'):
           f'and ends {end} frames before it.')
 
     # Also write to output/trimming.csv
-    trimming_csv = Path('output') / 'trimming.csv'
-    trimming_csv.parent.mkdir(exist_ok=True)
+    repo_root = Path(__file__).resolve().parent.parent
+    trimming_csv = repo_root / 'output' / 'trimming.csv'
+    trimming_csv.parent.mkdir(parents=True, exist_ok=True)
     with open(trimming_csv, 'a') as f:
         f.write(f'{originalPath.name},{postPath.name},{start},{end},{error:.3f}\n')
     
@@ -224,4 +225,11 @@ def main(argv):
  
  
 if __name__ == '__main__':
-    raise SystemExit(main(sys.argv[1:]))
+    try:
+        exitCode = main(sys.argv[1:])
+    except SystemExit as exc:
+        exitCode = exc.code if isinstance(exc.code, int) else 1
+
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(exitCode)
