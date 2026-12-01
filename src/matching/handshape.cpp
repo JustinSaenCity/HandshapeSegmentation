@@ -46,6 +46,13 @@ Eigen::Vector3d get_finger_representation(const Eigen::Vector3d& finger_tip, con
     return Eigen::Vector3d(alpha, phi, theta);
 }
 
+double get_finger_curl(const Eigen::Vector3d& finger_tip, const Eigen::Vector3d& finger_ditsal, const Eigen::Vector3d& finger_metacarpal, const Eigen::Vector3d& finger_proximal) {
+    const Eigen::Vector3d straight_dir = safe_normalise(finger_proximal - finger_metacarpal);
+    const Eigen::Vector3d finger_dir = safe_normalise(finger_tip - finger_ditsal);
+
+    return std::acos(std::clamp(straight_dir.dot(finger_dir), -1.0, 1.0));
+}
+
 std::vector<double> Handshape::compute_handshape_representation(const HandSkeleton& skeleton) {
     std::vector<Eigen::Vector3d> metacarpal_joint_positions = {
         skeleton.thumb_metacarpal,
@@ -79,6 +86,20 @@ std::vector<double> Handshape::compute_handshape_representation(const HandSkelet
         handshape_representation.push_back(finger_representation.x());
         handshape_representation.push_back(finger_representation.y());
         handshape_representation.push_back(finger_representation.z());
+    }
+
+    // Curls
+    std::vector<std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>> finger_curls = {
+        {skeleton.thumb_tip, skeleton.thumb_distal, skeleton.thumb_metacarpal, skeleton.thumb_proximal},
+        {skeleton.index_tip, skeleton.index_distal, skeleton.index_metacarpal, skeleton.index_proximal},
+        {skeleton.middle_tip, skeleton.middle_distal, skeleton.middle_metacarpal, skeleton.middle_proximal},
+        {skeleton.ring_tip, skeleton.ring_distal, skeleton.ring_metacarpal, skeleton.ring_proximal},
+        {skeleton.pinky_tip, skeleton.pinky_distal, skeleton.pinky_metacarpal, skeleton.pinky_proximal}
+    };
+
+    for (const std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>& curl : finger_curls) {
+        double curl_value = get_finger_curl(std::get<0>(curl), std::get<1>(curl), std::get<2>(curl), std::get<3>(curl));
+        handshape_representation.push_back(curl_value);
     }
 
     return handshape_representation;
