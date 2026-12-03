@@ -46,11 +46,37 @@ Eigen::Vector3d get_finger_representation(const Eigen::Vector3d& finger_tip, con
     return Eigen::Vector3d(alpha, phi, theta);
 }
 
-double get_finger_curl(const Eigen::Vector3d& finger_tip, const Eigen::Vector3d& finger_ditsal, const Eigen::Vector3d& finger_metacarpal, const Eigen::Vector3d& finger_proximal) {
-    const Eigen::Vector3d straight_dir = safe_normalise(finger_proximal - finger_metacarpal);
-    const Eigen::Vector3d finger_dir = safe_normalise(finger_tip - finger_ditsal);
+// double get_finger_curl(const Eigen::Vector3d& finger_tip, const Eigen::Vector3d& finger_ditsal, const Eigen::Vector3d& finger_metacarpal, const Eigen::Vector3d& finger_proximal) {
+//     const Eigen::Vector3d straight_dir = safe_normalise(finger_proximal - finger_metacarpal);
+//     const Eigen::Vector3d finger_dir = safe_normalise(finger_tip - finger_ditsal);
 
-    return std::acos(std::clamp(straight_dir.dot(finger_dir), -1.0, 1.0));
+//     return std::acos(std::clamp(straight_dir.dot(finger_dir), -1.0, 1.0));
+// }
+
+double get_base_curl(const Eigen::Vector3d& mc, const Eigen::Vector3d& prox, const Eigen::Vector3d& after_prox) {
+    const Eigen::Vector3d straight_dir = safe_normalise(prox - mc);
+    const Eigen::Vector3d base_dir = safe_normalise(after_prox - prox);
+
+    return std::acos(std::clamp(straight_dir.dot(base_dir), -1.0, 1.0));
+}
+
+double get_non_base_curl(const bool is_thumb, const Eigen::Vector3d& prox, const Eigen::Vector3d& middle,
+                         const Eigen::Vector3d& distal, const Eigen::Vector3d& tip) {
+    if (is_thumb) {
+        const Eigen::Vector3d base_dir = safe_normalise(distal - prox);
+        const Eigen::Vector3d tip_dir = safe_normalise(tip - distal);
+
+        return std::acos(std::clamp(base_dir.dot(tip_dir), -1.0, 1.0));
+    } else {
+        const Eigen::Vector3d base_dir = safe_normalise(middle - prox);
+        const Eigen::Vector3d middle_dir = safe_normalise(distal - middle);
+        const Eigen::Vector3d tip_dir = safe_normalise(tip - distal);
+
+        const double middle_curl = std::acos(std::clamp(base_dir.dot(middle_dir), -1.0, 1.0));
+        const double tip_curl = std::acos(std::clamp(middle_dir.dot(tip_dir), -1.0, 1.0));
+
+        return middle_curl + tip_curl;
+    }
 }
 
 std::vector<double> Handshape::compute_handshape_representation(const HandSkeleton& skeleton) {
@@ -89,17 +115,25 @@ std::vector<double> Handshape::compute_handshape_representation(const HandSkelet
     }
 
     // Curls
-    std::vector<std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>> finger_curls = {
-        {skeleton.thumb_tip, skeleton.thumb_distal, skeleton.thumb_metacarpal, skeleton.thumb_proximal},
-        {skeleton.index_tip, skeleton.index_distal, skeleton.index_metacarpal, skeleton.index_proximal},
-        {skeleton.middle_tip, skeleton.middle_distal, skeleton.middle_metacarpal, skeleton.middle_proximal},
-        {skeleton.ring_tip, skeleton.ring_distal, skeleton.ring_metacarpal, skeleton.ring_proximal},
-        {skeleton.pinky_tip, skeleton.pinky_distal, skeleton.pinky_metacarpal, skeleton.pinky_proximal}
+    std::vector<std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>> finger_curls = {
+        {skeleton.thumb_tip, skeleton.thumb_distal, Eigen::Vector3d(), skeleton.thumb_proximal, skeleton.thumb_metacarpal},
+        {skeleton.index_tip, skeleton.index_distal, skeleton.index_middle, skeleton.index_proximal, skeleton.index_metacarpal},
+        {skeleton.middle_tip, skeleton.middle_distal, skeleton.middle_middle, skeleton.middle_proximal, skeleton.middle_metacarpal},
+        {skeleton.ring_tip, skeleton.ring_distal, skeleton.ring_middle, skeleton.ring_proximal, skeleton.ring_metacarpal},
+        {skeleton.pinky_tip, skeleton.pinky_distal, skeleton.pinky_middle, skeleton.pinky_proximal, skeleton.pinky_metacarpal}
     };
 
-    for (const std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>& curl : finger_curls) {
-        double curl_value = get_finger_curl(std::get<0>(curl), std::get<1>(curl), std::get<2>(curl), std::get<3>(curl));
-        handshape_representation.push_back(curl_value);
+    // for (const std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>& curl : finger_curls) {
+    //     double curl_value = get_finger_curl(std::get<0>(curl), std::get<1>(curl), std::get<2>(curl), std::get<3>(curl));
+    //     handshape_representation.push_back(curl_value);
+    // }
+
+    for (const std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>& curl : finger_curls) {
+        bool is_thumb = (&curl == &finger_curls[0]);
+        double base_curl_value = get_base_curl(std::get<4>(curl), std::get<3>(curl), std::get<2>(curl));
+        double non_base_curl_value = get_non_base_curl(is_thumb, std::get<3>(curl), std::get<2>(curl), std::get<1>(curl), std::get<0>(curl));
+        handshape_representation.push_back(base_curl_value);
+        handshape_representation.push_back(non_base_curl_value);
     }
 
     return handshape_representation;
