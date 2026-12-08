@@ -134,6 +134,9 @@ void dist_mat(std::string matching_config_file)
 }
 
 
+#include "matching/handshape.h"
+using namespace handshape;
+
 int main(int argc, char** argv)
 {
     if (argc < 2) { std::puts("Usage: .\\shapeseg.exe <option> {...}"); return 1; }
@@ -164,6 +167,11 @@ int main(int argc, char** argv)
             break;
         case 'd':  // Distance matrix
             dist_mat("matching_config.json");
+            break;
+        case 't':  // Test selection features
+            {
+                Handshape::print_selection_table();
+            }
             break;
         default:
             std::puts("Unknown option. Use 's' for segmentation, 'm' for matching, or 'd' for distance matrix.");
