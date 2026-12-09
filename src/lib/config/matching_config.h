@@ -25,6 +25,8 @@ struct MatchingConfig {
     bool use_virtual_leaf_bones;
     double leaf_bone_distance;
     json bone_mapping;
+    std::string closed_hand_file;
+    std::string open_hand_file;
 
     static MatchingConfig load_from_file(const std::string& filename) {
         std::ifstream file(filename);
@@ -41,6 +43,8 @@ struct MatchingConfig {
         config.use_virtual_leaf_bones = j.at("use_virtual_leaf_bones").get<bool>();
         config.leaf_bone_distance = j.at("leaf_bone_distance").get<double>();
         config.bone_mapping = j.at("bones");
+        config.closed_hand_file = j.at("closed_hand_file").get<std::string>();
+        config.open_hand_file = j.at("open_hand_file").get<std::string>();
 
         return config;
     }

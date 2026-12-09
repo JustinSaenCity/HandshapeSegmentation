@@ -25,6 +25,15 @@ struct PoseInfo {
     Pose handshape;
 };
 
+struct SelectionParams {
+    std::vector<double> d_closed = {1.3, 1.2, 1.0, 1.1};
+    std::vector<double> d_open = {2.4, 2.6, 2.5, 2.1};
+    std::vector<double> curl0 = {1.8, 1.8, 1.8, 1.8};
+    double openness0 = 0.5;
+    double tau_openness = 0.1;
+    double tau_curl = 0.3;
+};
+
 struct HandSkeleton {  // Based on papers representation
     Eigen::Vector3d thumb_metacarpal = Eigen::Vector3d::Constant(std::numeric_limits<double>::quiet_NaN());
     Eigen::Vector3d thumb_proximal = Eigen::Vector3d::Constant(std::numeric_limits<double>::quiet_NaN());

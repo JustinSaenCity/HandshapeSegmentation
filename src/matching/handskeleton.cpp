@@ -153,7 +153,59 @@ std::vector<HandSkeleton> get_handskeletons_from_files(const std::vector<std::st
 
 // --------------------------------
 
-double handskeleton_distance(const HandSkeleton& shape1, const HandSkeleton& shape2, const MatchingMethod method) {
+// double selection_distance(const std::vector<double>& shape1, const std::vector<double>& shape2) {
+//     // Turn selection chance into 0, 0.5 or 1
+//     std::vector<double> shape1_selection = shape1;
+//     std::vector<double> shape2_selection = shape2;
+//     for (double& val : shape1_selection) val = (val < 0.2) ? 0.0 : ((val < 0.8) ? 0.5 : 1.0);
+//     for (double& val : shape2_selection) val = (val < 0.2) ? 0.0 : ((val < 0.8) ? 0.5 : 1.0);
+    
+//     // Distance between 0 and 1 is 1, between 0.5 and 1 or 0 is 0 and between both 1s and 0s is 0
+//     double distance = 0.0;
+//     for (size_t i = 0; i < shape1_selection.size(); ++i) {
+//         double diff = std::abs(shape1_selection[i] - shape2_selection[i]);
+//         if (diff < 1.0) distance += 0.0;  // Not complete opposites
+//         else distance += 1.0;  // One is 0 and the other is 1
+//     }
+//     return distance;
+// }
+
+double selection_distance(const std::vector<double>& shape1,
+                          const std::vector<double>& shape2) {
+    assert(shape1.size() == shape2.size());
+
+    const std::size_t n = shape1.size();
+    const double* a = shape1.data();
+    const double* b = shape2.data();
+
+    double distance = 0.0;  // if 1 and 0, add 1, if both same, add 0 if 0.5 and 0 or 1, add 0.25
+    for (std::size_t i = 0; i < n; ++i) {
+        // double a_val = a[i] < 0.1 ? 0.0 : (a[i] < 0.9 ? 0.5 : 1.0);
+        // double b_val = b[i] < 0.1 ? 0.0 : (b[i] < 0.9 ? 0.5 : 1.0);
+        // double a_val = a[i] > 0.8 ? 1.0 : 0.0;
+        // double b_val = b[i] > 0.8 ? 1.0 : 0.0;
+        double a_val = a[i] > 0.6 ? 1.0 : 0.0;
+        double b_val = b[i] > 0.6 ? 1.0 : 0.0;
+
+        // if (a_val == b_val) {
+        //     distance += 0.0;  // Both same
+        // } else if ((a_val == 0.5 && (b_val == 0.0 || b_val == 1.0)) ||
+        //            (b_val == 0.5 && (a_val == 0.0 || a_val == 1.0))) {
+        //     distance += 0.25;  // One is 0.5 and the other is 0 or 1
+        // } else {
+        //     distance += 1.0;  // One is 0 and the other is 1
+        // }
+        double diff = std::abs(a_val - b_val);
+        distance += diff;
+    }
+    return distance;
+}
+
+double handskeleton_distance(const HandSkeleton& shape1, const HandSkeleton& shape2, const MatchingMethod method, const SelectionParams& params) {
+    std::vector<double> shape1_selection = Handshape::get_selection_features(shape1, params);
+    std::vector<double> shape2_selection = Handshape::get_selection_features(shape2, params);
+    return selection_distance(shape1_selection, shape2_selection);
+    // return Math::get_euclidean_distance(shape1_selection, shape2_selection);
     std::vector<double> shape1_vec = Handshape::compute_handshape_representation(shape1);
     std::vector<double> shape2_vec = Handshape::compute_handshape_representation(shape2);
 
@@ -169,10 +221,10 @@ double handskeleton_distance(const HandSkeleton& shape1, const HandSkeleton& sha
     }
 }
 
-std::vector<Match> Handskel::match_handskeletons(const std::vector<HandSkeleton>& handskeletons, const HandSkeleton& input_handskeleton, const MatchingMethod method) {
+std::vector<Match> Handskel::match_handskeletons(const std::vector<HandSkeleton>& handskeletons, const HandSkeleton& input_handskeleton, const MatchingMethod method, const SelectionParams& params) {
     std::vector<Match> matches;
     for (size_t i = 0; i < handskeletons.size(); ++i) {
-        double distance = handskeleton_distance(handskeletons[i], input_handskeleton, method);
+        double distance = handskeleton_distance(handskeletons[i], input_handskeleton, method, params);
         matches.push_back({static_cast<int>(i), distance});
     }
 
@@ -184,14 +236,14 @@ std::vector<Match> Handskel::match_handskeletons(const std::vector<HandSkeleton>
     return matches;
 }
 
-void create_distance_matrix_from_handskeletons(const std::vector<HandSkeletonInfo>& handshapes, const MatchingMethod method, std::string output_file)
+void create_distance_matrix_from_handskeletons(const std::vector<HandSkeletonInfo>& handshapes, const MatchingMethod method, const SelectionParams& params, std::string output_file)
 {
     int N = handshapes.size();
     std::vector<std::vector<double>> distance_matrix(N, std::vector<double>(N, 0.0));
 
     for (int i = 0; i < N; ++i) {
         for (int j = i + 1; j < N; ++j) {
-            double distance = handskeleton_distance(handshapes[i].handskeleton, handshapes[j].handskeleton, method);
+            double distance = handskeleton_distance(handshapes[i].handskeleton, handshapes[j].handskeleton, method, params);
             distance_matrix[i][j] = distance;
             distance_matrix[j][i] = distance; // Symmetric
         }
@@ -244,7 +296,7 @@ HandSkeletonInfo Handskel::get_handskeletoninfo_from_file(const std::string& han
     return {name, average_handshape};
 }
 
-void Handskel::create_distance_matrix_from_handshapefiles(const std::vector<std::string>& handshape_files, const std::vector<std::string>& input_files, const std::vector<std::string>& bones, const json& bone_mapping, const bool use_virtual_leaf_bones, const double leaf_bone_distance, const MatchingMethod method, const std::string& output_file) {
+void Handskel::create_distance_matrix_from_handshapefiles(const std::vector<std::string>& handshape_files, const std::vector<std::string>& input_files, const std::vector<std::string>& bones, const json& bone_mapping, const bool use_virtual_leaf_bones, const double leaf_bone_distance, const MatchingMethod method, const SelectionParams& params, const std::string& output_file) {
     std::vector<HandSkeletonInfo> handskeletons_info;
 
     for (const auto& handshape_file : handshape_files) {
@@ -268,5 +320,5 @@ void Handskel::create_distance_matrix_from_handshapefiles(const std::vector<std:
         }
     }
 
-    create_distance_matrix_from_handskeletons(handskeletons_info, method, output_file);
+    create_distance_matrix_from_handskeletons(handskeletons_info, method, params, output_file);
 }

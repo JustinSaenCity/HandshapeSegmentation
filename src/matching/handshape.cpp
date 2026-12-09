@@ -135,62 +135,78 @@ double combine_chances(const double from_openness, const double from_curl) {
     return 0.5 + (mean - 0.5) * agreement;
 }
 
-std::vector<double> get_selection_features(const HandSkeleton& skeleton, const std::vector<double> d_closed, const std::vector<double> d_open) {
-    std::vector<double> features;
+struct FingerMeasurements {
+    std::array<double, 4> tip_distance;  // index, middle, ring, pinky (genormaliseerd met scale)
+    std::array<double, 4> total_curl;
+};
 
-    Eigen::Vector3d palm_center = get_palm_center({
-        skeleton.thumb_metacarpal,
-        skeleton.thumb_proximal,
-        skeleton.index_metacarpal,
-        skeleton.index_proximal,
-        skeleton.middle_metacarpal,
-        skeleton.middle_proximal,
-        skeleton.ring_metacarpal,
-        skeleton.ring_proximal,
-        skeleton.pinky_metacarpal,
-        skeleton.pinky_proximal
+FingerMeasurements measure_fingers(const HandSkeleton& s) {
+    const Eigen::Vector3d palm_center = get_palm_center({
+        s.thumb_metacarpal, s.thumb_proximal,
+        s.index_metacarpal, s.index_proximal,
+        s.middle_metacarpal, s.middle_proximal,
+        s.ring_metacarpal, s.ring_proximal,
+        s.pinky_metacarpal, s.pinky_proximal
     });
+    const double scale = (s.middle_proximal - s.middle_metacarpal).norm();
 
-    double scale = (skeleton.middle_proximal - skeleton.middle_metacarpal).norm();
+    FingerMeasurements m;
+    m.tip_distance = {
+        tip_distance(s.index_tip,  palm_center, scale),
+        tip_distance(s.middle_tip, palm_center, scale),
+        tip_distance(s.ring_tip,   palm_center, scale),
+        tip_distance(s.pinky_tip,  palm_center, scale)
+    };
+    m.total_curl = {
+        total_curl(s.index_metacarpal,  s.index_proximal,  s.index_middle,  s.index_distal,  s.index_tip),
+        total_curl(s.middle_metacarpal, s.middle_proximal, s.middle_middle, s.middle_distal, s.middle_tip),
+        total_curl(s.ring_metacarpal,   s.ring_proximal,   s.ring_middle,   s.ring_distal,   s.ring_tip),
+        total_curl(s.pinky_metacarpal,  s.pinky_proximal,  s.pinky_middle,  s.pinky_distal,  s.pinky_tip)
+    };
+    return m;
+}
 
-    double index_tip_distance = tip_distance(skeleton.index_tip, palm_center, scale);
-    double middle_tip_distance = tip_distance(skeleton.middle_tip, palm_center, scale);
-    double ring_tip_distance = tip_distance(skeleton.ring_tip, palm_center, scale);
-    double pinky_tip_distance = tip_distance(skeleton.pinky_tip, palm_center, scale);
+SelectionParams Handshape::calibrate_selection_params(const HandSkeleton& closed_hand,
+                                           const HandSkeleton& open_hand,
+                                           double confidence) {
+    SelectionParams p;
+    const FingerMeasurements c = measure_fingers(closed_hand);
+    const FingerMeasurements o = measure_fingers(open_hand);
 
-    // printf("Tip distances: index=%.2f, middle=%.2f, ring=%.2f, pinky=%.2f\n", index_tip_distance, middle_tip_distance, ring_tip_distance, pinky_tip_distance);
+    const double logit = std::log(confidence / (1.0 - confidence));
+    double curl_half_range_sum = 0.0;
 
-    double index_openness = normalise_openness(index_tip_distance, d_closed[0], d_open[0]);
-    double middle_openness = normalise_openness(middle_tip_distance, d_closed[1], d_open[1]);
-    double ring_openness = normalise_openness(ring_tip_distance, d_closed[2], d_open[2]);
-    double pinky_openness = normalise_openness(pinky_tip_distance, d_closed[3], d_open[3]);
+    for (size_t i = 0; i < 4; ++i) {
+        // Only use if open and close tip distance differ
+        if (o.tip_distance[i] - c.tip_distance[i] > 1e-3) {
+            p.d_closed[i] = c.tip_distance[i];
+            p.d_open[i]   = o.tip_distance[i];
+        }
 
-    // printf("Openness: index=%.2f, middle=%.2f, ring=%.2f, pinky=%.2f\n", index_openness, middle_openness, ring_openness, pinky_openness);
+        // Closed has high curl, open has low curl
+        p.curl0[i] = 0.5 * (c.total_curl[i] + o.total_curl[i]);
+        curl_half_range_sum += 0.5 * std::abs(c.total_curl[i] - o.total_curl[i]);
+    }
 
-    double index_curl = get_non_base_curl(false, skeleton.index_proximal, skeleton.index_middle, skeleton.index_distal, skeleton.index_tip);
-    double middle_curl = get_non_base_curl(false, skeleton.middle_proximal, skeleton.middle_middle, skeleton.middle_distal, skeleton.middle_tip);
-    double ring_curl = get_non_base_curl(false, skeleton.ring_proximal, skeleton.ring_middle, skeleton.ring_distal, skeleton.ring_tip);
-    double pinky_curl = get_non_base_curl(false, skeleton.pinky_proximal, skeleton.pinky_middle, skeleton.pinky_distal, skeleton.pinky_tip);
+    // Set threshold and tau based on confidence
+    p.openness0 = 0.5;
+    p.tau_openness = 0.5 / logit;
 
-    // printf("Curl: index=%.2f, middle=%.2f, ring=%.2f, pinky=%.2f\n", index_curl, middle_curl, ring_curl, pinky_curl);
+    const double mean_half_range = curl_half_range_sum / 4.0;
+    if (mean_half_range > 1e-3) p.tau_curl = mean_half_range / logit;
 
-    double total_index_curl = total_curl(skeleton.index_metacarpal, skeleton.index_proximal, skeleton.index_middle, skeleton.index_distal, skeleton.index_tip);
-    double total_middle_curl = total_curl(skeleton.middle_metacarpal, skeleton.middle_proximal, skeleton.middle_middle, skeleton.middle_distal, skeleton.middle_tip);
-    double total_ring_curl = total_curl(skeleton.ring_metacarpal, skeleton.ring_proximal, skeleton.ring_middle, skeleton.ring_distal, skeleton.ring_tip);
-    double total_pinky_curl = total_curl(skeleton.pinky_metacarpal, skeleton.pinky_proximal, skeleton.pinky_middle, skeleton.pinky_distal, skeleton.pinky_tip);
+    return p;
+}
 
-    // printf("Total Curl: index=%.2f, middle=%.2f, ring=%.2f, pinky=%.2f\n", total_index_curl, total_middle_curl, total_ring_curl, total_pinky_curl);
-
-    double index_selection_chance = combine_chances(get_selection_chance_from_openness(index_openness), get_selection_chance_from_curl(total_index_curl));
-    double middle_selection_chance = combine_chances(get_selection_chance_from_openness(middle_openness), get_selection_chance_from_curl(total_middle_curl));
-    double ring_selection_chance = combine_chances(get_selection_chance_from_openness(ring_openness), get_selection_chance_from_curl(total_ring_curl));
-    double pinky_selection_chance = combine_chances(get_selection_chance_from_openness(pinky_openness), get_selection_chance_from_curl(total_pinky_curl));
-
-    features.push_back(index_selection_chance);
-    features.push_back(middle_selection_chance);
-    features.push_back(ring_selection_chance);
-    features.push_back(pinky_selection_chance);
-    
+std::vector<double> Handshape::get_selection_features(const HandSkeleton& skeleton, const SelectionParams& params) {
+    const FingerMeasurements m = measure_fingers(skeleton);
+    std::vector<double> features(4);
+    for (size_t i = 0; i < 4; ++i) {
+        const double openness = normalise_openness(m.tip_distance[i], params.d_closed[i], params.d_open[i]);
+        const double from_openness = get_selection_chance_from_openness(openness, params.openness0, params.tau_openness);
+        const double from_curl = get_selection_chance_from_curl(m.total_curl[i], params.curl0[i], params.tau_curl);
+        features[i] = combine_chances(from_openness, from_curl);
+    }
     return features;
 }
 
@@ -198,8 +214,8 @@ std::vector<double> get_selection_features(const HandSkeleton& skeleton, const s
 #include "matching/handskeleton.h"
 using namespace handskel;
 
-void print_selection_of(const HandSkeleton& skeleton, const std::vector<double> d_closed, const std::vector<double> d_open) {
-    const std::vector<double> features = get_selection_features(skeleton, d_closed, d_open);
+void print_selection_of(const HandSkeleton& skeleton, const SelectionParams& params) {
+    const std::vector<double> features = Handshape::get_selection_features(skeleton, params);
     std::cout << "gemeten s: [";
     for (size_t i = 0; i < features.size(); ++i) {
         if (i > 0) std::cout << ", ";
@@ -208,7 +224,7 @@ void print_selection_of(const HandSkeleton& skeleton, const std::vector<double> 
     std::cout << "]" << std::endl;
 }
 
-void Handshape::print_selection_table() {
+void Handshape::print_selection_table(const SelectionParams& params) {
     std::vector<std::string> fbx_files = {
         "fbx/handshapes/palmer/RecordedMirrored/A.FBX",
         "fbx/handshapes/palmer/RecordedMirrored/S.FBX",
@@ -230,11 +246,9 @@ void Handshape::print_selection_table() {
             fbx_file, {}, match_config.bone_mapping, match_config.use_virtual_leaf_bones, match_config.leaf_bone_distance);
         
         HandSkeleton skeleton = handskeleton_info.handskeleton;
-        std::vector<double> d_closed = {1.3, 1.2, 1.0, 1.1};
-        std::vector<double> d_open = {2.4, 2.6, 2.5, 2.1};
 
         printf("Handshape: %s\n", fbx_file.c_str());
-        print_selection_of(skeleton, d_closed, d_open);
+        print_selection_of(skeleton, params);
         std::cout << std::endl;
     }
 }
@@ -251,89 +265,88 @@ const std::vector<Block> BLOCKS = {
 };
 
 std::vector<double> Handshape::compute_handshape_representation(const HandSkeleton& skeleton) {
-    std::vector<Eigen::Vector3d> metacarpal_joint_positions = {
-        skeleton.thumb_metacarpal,
-        skeleton.thumb_proximal,
-        skeleton.index_metacarpal,
-        skeleton.index_proximal,
-        skeleton.middle_metacarpal,
-        skeleton.middle_proximal,
-        skeleton.ring_metacarpal,
-        skeleton.ring_proximal,
-        skeleton.pinky_metacarpal,
-        skeleton.pinky_proximal
-    };
+    // std::vector<Eigen::Vector3d> metacarpal_joint_positions = {
+    //     skeleton.thumb_metacarpal,
+    //     skeleton.thumb_proximal,
+    //     skeleton.index_metacarpal,
+    //     skeleton.index_proximal,
+    //     skeleton.middle_metacarpal,
+    //     skeleton.middle_proximal,
+    //     skeleton.ring_metacarpal,
+    //     skeleton.ring_proximal,
+    //     skeleton.pinky_metacarpal,
+    //     skeleton.pinky_proximal
+    // };
 
-    Eigen::Vector3d palm_center = get_palm_center(metacarpal_joint_positions);
+    // Eigen::Vector3d palm_center = get_palm_center(metacarpal_joint_positions);
 
-    Eigen::Vector3d palm_normal = get_palm_normal(skeleton.ring_metacarpal, skeleton.ring_proximal, skeleton.index_metacarpal, skeleton.index_proximal);
+    // Eigen::Vector3d palm_normal = get_palm_normal(skeleton.ring_metacarpal, skeleton.ring_proximal, skeleton.index_metacarpal, skeleton.index_proximal);
 
     std::vector<double> handshape_representation;
 
-    std::vector<std::pair<Eigen::Vector3d, Eigen::Vector3d>> fingers = {
-        {skeleton.thumb_tip, skeleton.thumb_tip - skeleton.thumb_distal},
-        {skeleton.index_tip, skeleton.index_tip - skeleton.index_distal},
-        {skeleton.middle_tip, skeleton.middle_tip - skeleton.middle_distal},
-        {skeleton.ring_tip, skeleton.ring_tip - skeleton.ring_distal},
-        {skeleton.pinky_tip, skeleton.pinky_tip - skeleton.pinky_distal}
-    };
+    // std::vector<std::pair<Eigen::Vector3d, Eigen::Vector3d>> fingers = {
+    //     {skeleton.thumb_tip, skeleton.thumb_tip - skeleton.thumb_distal},
+    //     {skeleton.index_tip, skeleton.index_tip - skeleton.index_distal},
+    //     {skeleton.middle_tip, skeleton.middle_tip - skeleton.middle_distal},
+    //     {skeleton.ring_tip, skeleton.ring_tip - skeleton.ring_distal},
+    //     {skeleton.pinky_tip, skeleton.pinky_tip - skeleton.pinky_distal}
+    // };
 
-    for (const std::pair<Eigen::Vector3d, Eigen::Vector3d>& finger : fingers) {
-        Eigen::Vector3d finger_representation = get_finger_representation(finger.first, finger.second, palm_center, palm_normal);
-        handshape_representation.push_back(finger_representation.x());
-        handshape_representation.push_back(finger_representation.y());
-        handshape_representation.push_back(finger_representation.z());
-    }
-
-    // Curls
-    std::vector<std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>> finger_curls = {
-        {skeleton.thumb_tip, skeleton.thumb_distal, Eigen::Vector3d(), skeleton.thumb_proximal, skeleton.thumb_metacarpal},
-        {skeleton.index_tip, skeleton.index_distal, skeleton.index_middle, skeleton.index_proximal, skeleton.index_metacarpal},
-        {skeleton.middle_tip, skeleton.middle_distal, skeleton.middle_middle, skeleton.middle_proximal, skeleton.middle_metacarpal},
-        {skeleton.ring_tip, skeleton.ring_distal, skeleton.ring_middle, skeleton.ring_proximal, skeleton.ring_metacarpal},
-        {skeleton.pinky_tip, skeleton.pinky_distal, skeleton.pinky_middle, skeleton.pinky_proximal, skeleton.pinky_metacarpal}
-    };
-
-    // for (const std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>& curl : finger_curls) {
-    //     double curl_value = get_finger_curl(std::get<0>(curl), std::get<1>(curl), std::get<2>(curl), std::get<3>(curl));
-    //     handshape_representation.push_back(curl_value);
+    // for (const std::pair<Eigen::Vector3d, Eigen::Vector3d>& finger : fingers) {
+    //     Eigen::Vector3d finger_representation = get_finger_representation(finger.first, finger.second, palm_center, palm_normal);
+    //     handshape_representation.push_back(finger_representation.x());
+    //     handshape_representation.push_back(finger_representation.y());
+    //     handshape_representation.push_back(finger_representation.z());
     // }
 
-    for (const std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>& curl : finger_curls) {
-        bool is_thumb = (&curl == &finger_curls[0]);
-        double base_curl_value = get_base_curl(std::get<4>(curl), std::get<3>(curl), std::get<2>(curl));
-        double non_base_curl_value = get_non_base_curl(is_thumb, std::get<3>(curl), std::get<2>(curl), std::get<1>(curl), std::get<0>(curl));
-        handshape_representation.push_back(base_curl_value);
-        handshape_representation.push_back(non_base_curl_value);
-    }
+    // // Curls
+    // std::vector<std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>> finger_curls = {
+    //     {skeleton.thumb_tip, skeleton.thumb_distal, Eigen::Vector3d(), skeleton.thumb_proximal, skeleton.thumb_metacarpal},
+    //     {skeleton.index_tip, skeleton.index_distal, skeleton.index_middle, skeleton.index_proximal, skeleton.index_metacarpal},
+    //     {skeleton.middle_tip, skeleton.middle_distal, skeleton.middle_middle, skeleton.middle_proximal, skeleton.middle_metacarpal},
+    //     {skeleton.ring_tip, skeleton.ring_distal, skeleton.ring_middle, skeleton.ring_proximal, skeleton.ring_metacarpal},
+    //     {skeleton.pinky_tip, skeleton.pinky_distal, skeleton.pinky_middle, skeleton.pinky_proximal, skeleton.pinky_metacarpal}
+    // };
 
-    // Thumb distance
-    double scale = (skeleton.middle_proximal - skeleton.middle_metacarpal).norm();
-    double thumb_index_dist = thumb_distance(skeleton.thumb_tip, skeleton.index_tip, scale);
-    double thumb_middle_dist = thumb_distance(skeleton.thumb_tip, skeleton.middle_tip, scale);
+    // // for (const std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>& curl : finger_curls) {
+    // //     double curl_value = get_finger_curl(std::get<0>(curl), std::get<1>(curl), std::get<2>(curl), std::get<3>(curl));
+    // //     handshape_representation.push_back(curl_value);
+    // // }
 
-    handshape_representation.push_back(thumb_index_dist);
-    handshape_representation.push_back(thumb_middle_dist);
+    // for (const std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>& curl : finger_curls) {
+    //     bool is_thumb = (&curl == &finger_curls[0]);
+    //     double base_curl_value = get_base_curl(std::get<4>(curl), std::get<3>(curl), std::get<2>(curl));
+    //     double non_base_curl_value = get_non_base_curl(is_thumb, std::get<3>(curl), std::get<2>(curl), std::get<1>(curl), std::get<0>(curl));
+    //     handshape_representation.push_back(base_curl_value);
+    //     handshape_representation.push_back(non_base_curl_value);
+    // }
 
-    // Spread
-    std::vector<std::pair<Eigen::Vector3d, Eigen::Vector3d>> finger_pairs = {
-        {skeleton.index_proximal, skeleton.index_middle},
-        {skeleton.middle_proximal, skeleton.middle_middle},
-        {skeleton.ring_proximal, skeleton.ring_middle},
-        {skeleton.pinky_proximal, skeleton.pinky_middle}
-    };
+    // // Thumb distance
+    // double scale = (skeleton.middle_proximal - skeleton.middle_metacarpal).norm();
+    // double thumb_index_dist = thumb_distance(skeleton.thumb_tip, skeleton.index_tip, scale);
+    // double thumb_middle_dist = thumb_distance(skeleton.thumb_tip, skeleton.middle_tip, scale);
 
-    for (size_t i = 0; i < finger_pairs.size() - 1; ++i) {
-        double spread_value = get_spread(finger_pairs[i].first, finger_pairs[i].second,
-                                         finger_pairs[i + 1].first, finger_pairs[i + 1].second,
-                                         palm_normal);
-        handshape_representation.push_back(spread_value);
-    }
+    // handshape_representation.push_back(thumb_index_dist);
+    // handshape_representation.push_back(thumb_middle_dist);
+
+    // // Spread
+    // std::vector<std::pair<Eigen::Vector3d, Eigen::Vector3d>> finger_pairs = {
+    //     {skeleton.index_proximal, skeleton.index_middle},
+    //     {skeleton.middle_proximal, skeleton.middle_middle},
+    //     {skeleton.ring_proximal, skeleton.ring_middle},
+    //     {skeleton.pinky_proximal, skeleton.pinky_middle}
+    // };
+
+    // for (size_t i = 0; i < finger_pairs.size() - 1; ++i) {
+    //     double spread_value = get_spread(finger_pairs[i].first, finger_pairs[i].second,
+    //                                      finger_pairs[i + 1].first, finger_pairs[i + 1].second,
+    //                                      palm_normal);
+    //     handshape_representation.push_back(spread_value);
+    // }
 
     // Selection features
-    std::vector<double> d_closed = {1.3, 1.2, 1.0, 1.1};
-    std::vector<double> d_open = {2.4, 2.6, 2.5, 2.1};
-    std::vector<double> selection_features = get_selection_features(skeleton, d_closed, d_open);
+    SelectionParams params;  // Use default parameters for selection features
+    std::vector<double> selection_features = Handshape::get_selection_features(skeleton, params);
     // Put them in a similar range as the acos and atan2 values (0 to pi), so multiply by pi
     for (double& feature : selection_features) {
         feature *= 3.14159265358979323846;  // TODO: Import for M_PI
@@ -341,11 +354,11 @@ std::vector<double> Handshape::compute_handshape_representation(const HandSkelet
     handshape_representation.insert(handshape_representation.end(), selection_features.begin(), selection_features.end());
 
     // Apply weights
-    for (const Block& block : BLOCKS) {
-        for (size_t i = block.start; i < block.start + block.size && i < handshape_representation.size(); ++i) {
-            handshape_representation[i] *= block.weight;
-        }
-    }
+    // for (const Block& block : BLOCKS) {
+    //     for (size_t i = block.start; i < block.start + block.size && i < handshape_representation.size(); ++i) {
+    //         handshape_representation[i] *= block.weight;
+    //     }
+    // }
 
     return handshape_representation;
 }

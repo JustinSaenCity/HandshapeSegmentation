@@ -9,5 +9,7 @@
         "middle": { "metacarpal": "middle_metacarpal_r", "proximal": "middle_01_r", "middle": "middle_02_r", "distal": "middle_03_r", "tip": "" },
         "ring":   { "metacarpal": "ring_metacarpal_r", "proximal": "ring_01_r", "middle": "ring_02_r", "distal": "ring_03_r", "tip": "" },
         "pinky":  { "metacarpal": "pinky_metacarpal_r", "proximal": "pinky_01_r", "middle": "pinky_02_r", "distal": "pinky_03_r", "tip": "" }
-    }
+    },
+    "closed_hand_file": "fbx/handshapes/palmer/RecordedMirrored/A.FBX",
+    "open_hand_file": "fbx/handshapes/palmer/RecordedMirrored/B.FBX"
 }

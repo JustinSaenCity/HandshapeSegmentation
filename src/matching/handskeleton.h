@@ -17,7 +17,7 @@ namespace handskel
 
         static std::vector<Match> match_handskeletons(
             const std::vector<HandSkeleton>& handskeletons, const HandSkeleton& input_handskeleton,
-            const MatchingMethod method);
+            const MatchingMethod method, const SelectionParams& params);
 
         static HandSkeletonInfo get_handskeletoninfo_from_file(
             const std::string& handshape_file, const std::vector<std::string>& bones, const json& bone_mapping,
@@ -27,6 +27,7 @@ namespace handskel
         static void create_distance_matrix_from_handshapefiles(
             const std::vector<std::string>& handshape_files, const std::vector<std::string>& input_files,
             const std::vector<std::string>& bones, const json& bone_mapping, const bool use_virtual_leaf_bones,
-            const double leaf_bone_distance, const MatchingMethod method, const std::string& output_file);
+            const double leaf_bone_distance, const MatchingMethod method, const SelectionParams& params,
+            const std::string& output_file);
     };
 }
