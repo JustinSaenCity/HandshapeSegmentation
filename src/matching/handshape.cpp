@@ -254,95 +254,100 @@ void Handshape::print_selection_table(const SelectionParams& params) {
 }
 
 
-struct Block { size_t start, size; double weight; };
+struct Block { size_t start, size;};
 
 const std::vector<Block> BLOCKS = {
-    {0, 15, 1.0},   // paper
-    {15, 10, 1.0},  // curl
-    {25, 2, 1.0},   // thumb distance
-    {27, 3, 1.0},   // spread
-    {30, 4, 1.0},   // selection
+    {0, 15},   // paper
+    {15, 10},  // curl
+    {25, 2},   // thumb distance
+    {27, 3},   // spread
+    {30, 4},   // selection
 };
 
-std::vector<double> Handshape::compute_handshape_representation(const HandSkeleton& skeleton) {
-    // std::vector<Eigen::Vector3d> metacarpal_joint_positions = {
-    //     skeleton.thumb_metacarpal,
-    //     skeleton.thumb_proximal,
-    //     skeleton.index_metacarpal,
-    //     skeleton.index_proximal,
-    //     skeleton.middle_metacarpal,
-    //     skeleton.middle_proximal,
-    //     skeleton.ring_metacarpal,
-    //     skeleton.ring_proximal,
-    //     skeleton.pinky_metacarpal,
-    //     skeleton.pinky_proximal
-    // };
+std::vector<double> Handshape::compute_handshape_representation(const HandSkeleton& skeleton, const std::vector<double>& weights) {
+    printf("Computing handshape representation for skeleton:\n");
+    printf("Weights: ");
+    for (double w : weights) printf("%f ", w);
+    printf("\n");
 
-    // Eigen::Vector3d palm_center = get_palm_center(metacarpal_joint_positions);
+    std::vector<Eigen::Vector3d> metacarpal_joint_positions = {
+        skeleton.thumb_metacarpal,
+        skeleton.thumb_proximal,
+        skeleton.index_metacarpal,
+        skeleton.index_proximal,
+        skeleton.middle_metacarpal,
+        skeleton.middle_proximal,
+        skeleton.ring_metacarpal,
+        skeleton.ring_proximal,
+        skeleton.pinky_metacarpal,
+        skeleton.pinky_proximal
+    };
 
-    // Eigen::Vector3d palm_normal = get_palm_normal(skeleton.ring_metacarpal, skeleton.ring_proximal, skeleton.index_metacarpal, skeleton.index_proximal);
+    Eigen::Vector3d palm_center = get_palm_center(metacarpal_joint_positions);
+
+    Eigen::Vector3d palm_normal = get_palm_normal(skeleton.ring_metacarpal, skeleton.ring_proximal, skeleton.index_metacarpal, skeleton.index_proximal);
 
     std::vector<double> handshape_representation;
 
-    // std::vector<std::pair<Eigen::Vector3d, Eigen::Vector3d>> fingers = {
-    //     {skeleton.thumb_tip, skeleton.thumb_tip - skeleton.thumb_distal},
-    //     {skeleton.index_tip, skeleton.index_tip - skeleton.index_distal},
-    //     {skeleton.middle_tip, skeleton.middle_tip - skeleton.middle_distal},
-    //     {skeleton.ring_tip, skeleton.ring_tip - skeleton.ring_distal},
-    //     {skeleton.pinky_tip, skeleton.pinky_tip - skeleton.pinky_distal}
-    // };
+    std::vector<std::pair<Eigen::Vector3d, Eigen::Vector3d>> fingers = {
+        {skeleton.thumb_tip, skeleton.thumb_tip - skeleton.thumb_distal},
+        {skeleton.index_tip, skeleton.index_tip - skeleton.index_distal},
+        {skeleton.middle_tip, skeleton.middle_tip - skeleton.middle_distal},
+        {skeleton.ring_tip, skeleton.ring_tip - skeleton.ring_distal},
+        {skeleton.pinky_tip, skeleton.pinky_tip - skeleton.pinky_distal}
+    };
 
-    // for (const std::pair<Eigen::Vector3d, Eigen::Vector3d>& finger : fingers) {
-    //     Eigen::Vector3d finger_representation = get_finger_representation(finger.first, finger.second, palm_center, palm_normal);
-    //     handshape_representation.push_back(finger_representation.x());
-    //     handshape_representation.push_back(finger_representation.y());
-    //     handshape_representation.push_back(finger_representation.z());
+    for (const std::pair<Eigen::Vector3d, Eigen::Vector3d>& finger : fingers) {
+        Eigen::Vector3d finger_representation = get_finger_representation(finger.first, finger.second, palm_center, palm_normal);
+        handshape_representation.push_back(finger_representation.x());
+        handshape_representation.push_back(finger_representation.y());
+        handshape_representation.push_back(finger_representation.z());
+    }
+
+    // Curls
+    std::vector<std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>> finger_curls = {
+        {skeleton.thumb_tip, skeleton.thumb_distal, Eigen::Vector3d(), skeleton.thumb_proximal, skeleton.thumb_metacarpal},
+        {skeleton.index_tip, skeleton.index_distal, skeleton.index_middle, skeleton.index_proximal, skeleton.index_metacarpal},
+        {skeleton.middle_tip, skeleton.middle_distal, skeleton.middle_middle, skeleton.middle_proximal, skeleton.middle_metacarpal},
+        {skeleton.ring_tip, skeleton.ring_distal, skeleton.ring_middle, skeleton.ring_proximal, skeleton.ring_metacarpal},
+        {skeleton.pinky_tip, skeleton.pinky_distal, skeleton.pinky_middle, skeleton.pinky_proximal, skeleton.pinky_metacarpal}
+    };
+
+    // for (const std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>& curl : finger_curls) {
+    //     double curl_value = get_finger_curl(std::get<0>(curl), std::get<1>(curl), std::get<2>(curl), std::get<3>(curl));
+    //     handshape_representation.push_back(curl_value);
     // }
 
-    // // Curls
-    // std::vector<std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>> finger_curls = {
-    //     {skeleton.thumb_tip, skeleton.thumb_distal, Eigen::Vector3d(), skeleton.thumb_proximal, skeleton.thumb_metacarpal},
-    //     {skeleton.index_tip, skeleton.index_distal, skeleton.index_middle, skeleton.index_proximal, skeleton.index_metacarpal},
-    //     {skeleton.middle_tip, skeleton.middle_distal, skeleton.middle_middle, skeleton.middle_proximal, skeleton.middle_metacarpal},
-    //     {skeleton.ring_tip, skeleton.ring_distal, skeleton.ring_middle, skeleton.ring_proximal, skeleton.ring_metacarpal},
-    //     {skeleton.pinky_tip, skeleton.pinky_distal, skeleton.pinky_middle, skeleton.pinky_proximal, skeleton.pinky_metacarpal}
-    // };
+    for (const std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>& curl : finger_curls) {
+        bool is_thumb = (&curl == &finger_curls[0]);
+        double base_curl_value = get_base_curl(std::get<4>(curl), std::get<3>(curl), std::get<2>(curl));
+        double non_base_curl_value = get_non_base_curl(is_thumb, std::get<3>(curl), std::get<2>(curl), std::get<1>(curl), std::get<0>(curl));
+        handshape_representation.push_back(base_curl_value);
+        handshape_representation.push_back(non_base_curl_value);
+    }
 
-    // // for (const std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>& curl : finger_curls) {
-    // //     double curl_value = get_finger_curl(std::get<0>(curl), std::get<1>(curl), std::get<2>(curl), std::get<3>(curl));
-    // //     handshape_representation.push_back(curl_value);
-    // // }
+    // Thumb distance
+    double scale = (skeleton.middle_proximal - skeleton.middle_metacarpal).norm();
+    double thumb_index_dist = thumb_distance(skeleton.thumb_tip, skeleton.index_tip, scale);
+    double thumb_middle_dist = thumb_distance(skeleton.thumb_tip, skeleton.middle_tip, scale);
 
-    // for (const std::tuple<Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d, Eigen::Vector3d>& curl : finger_curls) {
-    //     bool is_thumb = (&curl == &finger_curls[0]);
-    //     double base_curl_value = get_base_curl(std::get<4>(curl), std::get<3>(curl), std::get<2>(curl));
-    //     double non_base_curl_value = get_non_base_curl(is_thumb, std::get<3>(curl), std::get<2>(curl), std::get<1>(curl), std::get<0>(curl));
-    //     handshape_representation.push_back(base_curl_value);
-    //     handshape_representation.push_back(non_base_curl_value);
-    // }
+    handshape_representation.push_back(thumb_index_dist);
+    handshape_representation.push_back(thumb_middle_dist);
 
-    // // Thumb distance
-    // double scale = (skeleton.middle_proximal - skeleton.middle_metacarpal).norm();
-    // double thumb_index_dist = thumb_distance(skeleton.thumb_tip, skeleton.index_tip, scale);
-    // double thumb_middle_dist = thumb_distance(skeleton.thumb_tip, skeleton.middle_tip, scale);
+    // Spread
+    std::vector<std::pair<Eigen::Vector3d, Eigen::Vector3d>> finger_pairs = {
+        {skeleton.index_proximal, skeleton.index_middle},
+        {skeleton.middle_proximal, skeleton.middle_middle},
+        {skeleton.ring_proximal, skeleton.ring_middle},
+        {skeleton.pinky_proximal, skeleton.pinky_middle}
+    };
 
-    // handshape_representation.push_back(thumb_index_dist);
-    // handshape_representation.push_back(thumb_middle_dist);
-
-    // // Spread
-    // std::vector<std::pair<Eigen::Vector3d, Eigen::Vector3d>> finger_pairs = {
-    //     {skeleton.index_proximal, skeleton.index_middle},
-    //     {skeleton.middle_proximal, skeleton.middle_middle},
-    //     {skeleton.ring_proximal, skeleton.ring_middle},
-    //     {skeleton.pinky_proximal, skeleton.pinky_middle}
-    // };
-
-    // for (size_t i = 0; i < finger_pairs.size() - 1; ++i) {
-    //     double spread_value = get_spread(finger_pairs[i].first, finger_pairs[i].second,
-    //                                      finger_pairs[i + 1].first, finger_pairs[i + 1].second,
-    //                                      palm_normal);
-    //     handshape_representation.push_back(spread_value);
-    // }
+    for (size_t i = 0; i < finger_pairs.size() - 1; ++i) {
+        double spread_value = get_spread(finger_pairs[i].first, finger_pairs[i].second,
+                                         finger_pairs[i + 1].first, finger_pairs[i + 1].second,
+                                         palm_normal);
+        handshape_representation.push_back(spread_value);
+    }
 
     // Selection features
     SelectionParams params;  // Use default parameters for selection features
@@ -355,10 +360,14 @@ std::vector<double> Handshape::compute_handshape_representation(const HandSkelet
 
     // Apply weights
     // for (const Block& block : BLOCKS) {
-    //     for (size_t i = block.start; i < block.start + block.size && i < handshape_representation.size(); ++i) {
-    //         handshape_representation[i] *= block.weight;
-    //     }
-    // }
+    for (size_t b = 0; b < BLOCKS.size(); ++b) {
+        const Block& block = BLOCKS[b];
+        for (size_t i = block.start; i < block.start + block.size && i < handshape_representation.size(); ++i) {
+            printf("Before weighting: handshape_representation[%zu] = %f, weight = %f\n", i, handshape_representation[i], weights[b]);
+            printf("After weighting: handshape_representation[%zu] = %f\n", i, handshape_representation[i] * weights[b]);
+            handshape_representation[i] *= weights[b];
+        }
+    }
 
     return handshape_representation;
 }

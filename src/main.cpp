@@ -79,7 +79,7 @@ Library load_library(const MatchingConfig& cfg)
     return lib;
 }
 
-void match(std::string matching_config_file, const std::vector<SegmentData>& segments, int segment_index, int k = 10, bool canonicalise = false)
+void match(std::string matching_config_file, const std::vector<SegmentData>& segments, int segment_index, const std::vector<double>& weights, const int k = 10, bool canonicalise = false)
 {
     MatchingConfig match_config = MatchingConfig::load_from_file(matching_config_file);
     Library lib = load_library(match_config);
@@ -116,7 +116,7 @@ void match(std::string matching_config_file, const std::vector<SegmentData>& seg
 
     // Match
     std::vector<Match> matches = Handskel::match_handskeletons(
-        handshape_handskeletons, target_skeleton, match_config.matching_method, lib.params);
+        handshape_handskeletons, target_skeleton, match_config.matching_method, lib.params, weights);
 
     printf("Matches for segment %d:\n", segment_index);
     int i = 0;
@@ -140,20 +140,21 @@ void match(std::string matching_config_file, const std::vector<SegmentData>& seg
 }
 
 std::vector<Match> match_segment(const MatchingConfig& cfg, const Library& lib,
-                                 const HandSkeleton& target, bool canonicalise)
+                                 const HandSkeleton& target, bool canonicalise,
+                                 const std::vector<double>& weights)
 {
     if (!canonicalise)
-        return Handskel::match_handskeletons(lib.skeletons, target, cfg.matching_method, lib.params);
+        return Handskel::match_handskeletons(lib.skeletons, target, cfg.matching_method, lib.params, weights);
 
     // Canonicalise
     std::vector<HandSkeleton> canon = lib.skeletons;
     for (auto& hs : canon) {
         if (auto c = hand_canon::canonicalise(hs, target)) hs = *c;
     }
-    return Handskel::match_handskeletons(canon, target, cfg.matching_method, lib.params);
+    return Handskel::match_handskeletons(canon, target, cfg.matching_method, lib.params, weights);
 }
 
-void match_all(const std::string& fbx_file, bool canonicalise, int k)
+void match_all(const std::string& fbx_file, bool canonicalise, const std::vector<double>& weights)
 {
     MatchingConfig cfg = MatchingConfig::load_from_file("matching_config.json");
     std::vector<SegmentData> segments =
@@ -166,7 +167,7 @@ void match_all(const std::string& fbx_file, bool canonicalise, int k)
 
     for (int s = 0; s < static_cast<int>(segments.size()); ++s) {
         std::vector<Match> matches =
-            match_segment(cfg, lib, segments[s].hand_skeleton, canonicalise);
+            match_segment(cfg, lib, segments[s].hand_skeleton, canonicalise, weights);
         for (int r = 0; r < static_cast<int>(matches.size()); ++r) {
             csv << s << "," << (r + 1) << "," << lib.files[matches[r].handshape_id]
                 << "," << matches[r].distance << "\n";
@@ -185,7 +186,7 @@ static std::string trim(const std::string& s)
     return s.substr(b, e - b + 1);
 }
 
-void match_batch(const std::string& list_file, bool canonicalise)
+void match_batch(const std::string& list_file, bool canonicalise, const std::vector<double>& weights)
 {
     // Read the list of FBX files from the provided text file
     std::vector<std::string> fbx_paths;
@@ -239,7 +240,7 @@ void match_batch(const std::string& list_file, bool canonicalise)
 
             for (int s = 0; s < static_cast<int>(segments.size()); ++s) {
                 std::vector<Match> matches =
-                    match_segment(cfg, lib, segments[s].hand_skeleton, canonicalise);
+                    match_segment(cfg, lib, segments[s].hand_skeleton, canonicalise, weights);
                 for (int r = 0; r < static_cast<int>(matches.size()); ++r) {
                     matches_csv << name << "," << s << "," << (r + 1) << ","
                                 << lib.files[matches[r].handshape_id] << ","
@@ -317,10 +318,11 @@ void dist_mat(std::string matching_config_file)
     std::vector<std::string> handshape_files = Anim::get_all_handshape_files(match_config.handshape_dir);
 
     // Create distance matrix from handshape files and fbx files
+    std::vector<double> weights = {1.0, 1.0, 1.0, 1.0, 1.0};
     Handskel::create_distance_matrix_from_handshapefiles(
         handshape_files, fbx_files, {}, match_config.bone_mapping,
         match_config.use_virtual_leaf_bones, match_config.leaf_bone_distance,
-        match_config.matching_method, lib.params, "output/handshape_distance_matrix_handskel.csv");
+        match_config.matching_method, lib.params, weights, "output/handshape_distance_matrix_handskel.csv");
 
     printf("Distance matrix created. Results saved to output/\n");
 }
@@ -352,28 +354,59 @@ int main(int argc, char** argv)
                         canonicalise = true;
                     }
                 }
+                std::vector<double> weights = {1.0, 1.0, 1.0, 1.0, 1.0};
 
                 std::vector<SegmentData> segments = segment(argv[2], "segmentation_config.json", "matching_config.json");
-                match("matching_config.json", segments, std::stoi(argv[3]), k, canonicalise);
+                match("matching_config.json", segments, std::stoi(argv[3]), weights, k, canonicalise);
             }
             break;
         case 'd':  // Distance matrix
             dist_mat("matching_config.json");
             break;
         case 'a':  // Segment + match all segments in one go
-            if (argc < 3) { std::puts("Usage: .\\shapeseg.exe a <file.fbx> {-c}"); return 1; }
+            if (argc < 3) { std::puts("Usage: .\\shapeseg.exe a <file.fbx> {-c} {-w <weight1> <weight2> ...}"); return 1; }
             {
                 bool canonicalise = false;
                 for (int i = 3; i < argc; ++i) if (std::string(argv[i]) == "-c") canonicalise = true;
-                match_all(argv[2], canonicalise, 10);
+                std::vector<double> weights = {1.0, 1.0, 1.0, 1.0, 1.0};
+                for (int i = 3; i < argc; ++i) {
+                    if (std::string(argv[i]) == "-w") {
+                        for (int j = i + 1; j < argc; ++j) {
+                            try {
+                                weights[j - (i + 1)] = std::stod(argv[j]);
+                            } catch (...) {
+                                break;  // Stop if conversion fails
+                            }
+                        }
+                        break;  // Stop after processing weights
+                    }
+                }
+                printf("Weights: ");
+                for (double w : weights) printf("%f ", w);
+                match_all(argv[2], canonicalise, weights);
             }
             break;
         case 'b':  // Batch: segment + match all animations listed in a text file
-            if (argc < 3) { std::puts("Usage: .\\shapeseg.exe b <list.txt> {-c}"); return 1; }
+            if (argc < 3) { std::puts("Usage: .\\shapeseg.exe b <list.txt> {-c} {-w <weight1> <weight2> ...}"); return 1; }
             {
                 bool canonicalise = false;
                 for (int i = 3; i < argc; ++i) if (std::string(argv[i]) == "-c") canonicalise = true;
-                match_batch(argv[2], canonicalise);
+
+                std::vector<double> weights = {1.0, 1.0, 1.0, 1.0, 1.0};
+                for (int i = 3; i < argc; ++i) {
+                    if (std::string(argv[i]) == "-w") {
+                        for (int j = i + 1; j < argc; ++j) {
+                            try {
+                                weights[j - (i + 1)] = std::stod(argv[j]);
+                            } catch (...) {
+                                break;  // Stop if conversion fails
+                            }
+                        }
+                        break;  // Stop after processing weights
+                    }
+                }
+
+                match_batch(argv[2], canonicalise, weights);
             }
             break;
         case 't':  // Tester
